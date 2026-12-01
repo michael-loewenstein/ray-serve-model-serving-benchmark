@@ -5,6 +5,8 @@ results/report.html
 results/generate_html_report.py
   s_3eca41c201a942::t_096577d16f567c 33-34
   s_3eca41c201a942::t_01d93645bc1492 1-32,35-686
+README.md
+  s_3eca41c201a942::t_43fca9a06de84a 9
 ---
 {
   "schema_version": "authorship/3.0.0",
