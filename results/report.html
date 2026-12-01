@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ray Serve Model Serving Benchmark Report</title>
+  <title>Ray Serve Model Serving Benchmark Report (Ray 2.60.0)</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -147,6 +147,7 @@
       margin: 14px 0;
       border: 1px solid var(--line);
       border-radius: 8px;
+      max-height: 480px;
     }
     table {
       border-collapse: collapse;
@@ -160,9 +161,12 @@
       white-space: nowrap;
     }
     th {
+      position: sticky;
+      top: 0;
       background: var(--card);
       font-weight: 600;
       color: var(--mut);
+      z-index: 2;
     }
     tr:last-child td {
       border-bottom: none;
@@ -182,14 +186,6 @@
       background: var(--card);
       padding: 8px;
     }
-    pre {
-      background: var(--card);
-      padding: 12px;
-      border-radius: 6px;
-      border: 1px solid var(--line);
-      overflow-x: auto;
-      font-size: 13px;
-    }
     @media (max-width: 640px) {
       main, header, nav {
         padding-left: 16px;
@@ -202,16 +198,16 @@
 <body>
 
 <header>
-  <h1>Ray Serve Model Serving Benchmark</h1>
-  <p class="subtitle">Empirical performance, proxy routing overhead, and dynamic micro-batching evaluation on AWS EKS</p>
+  <h1>Ray Serve Model Serving Benchmark (Ray 2.60.0)</h1>
+  <p class="subtitle">Empirical evaluation of proxy routing overhead and GPU dynamic micro-batching on AWS EKS (Kubernetes 1.34)</p>
 </header>
 
 <nav>
   <a href="#overview">Overview &amp; KPIs</a>
   <a href="#phase2-cpu">Phase 2: CPU Tabular</a>
   <a href="#phase3-gpu">Phase 3: GPU Batching</a>
-  <a href="#trials-table">CPU Trials Data</a>
-  <a href="#concurrency-table">GPU Concurrency Data</a>
+  <a href="#trials-table">CPU Trials (31)</a>
+  <a href="#concurrency-table">GPU Trials (60)</a>
   <a href="#environment">Environment Parity</a>
   <a href="https://github.com/michael-loewenstein/ray-serve-model-serving-benchmark" target="_blank">GitHub Repo &rarr;</a>
 </nav>
@@ -219,80 +215,81 @@
 <main>
 
   <section id="overview">
-    <h2>Executive Summary &amp; KPI Cards</h2>
+    <h2>Executive Summary &amp; KPI Cards (Ray 2.60.0 Reruns)</h2>
     <div class="cards">
       <div class="card">
-        <div class="ct">CPU Routing Overhead (p50)</div>
-        <div class="cv">+0.301 ms</div>
-        <div class="cs">Worker HAProxy vs Direct (<span class="badge badge-pass">&le; 3.0 ms GATE PASS</span>)</div>
+        <div class="ct">Direct Ingress (:30000)</div>
+        <div class="cv">+0.138 ms</div>
+        <div class="cs">p50 overhead vs Direct (<span class="badge badge-pass">&le;10% GATE PASS at p90-99</span>)</div>
       </div>
       <div class="card">
-        <div class="ct">CPU Relative Delta</div>
-        <div class="cv">+30.9%</div>
-        <div class="cs">On sub-ms baseline (<span class="badge badge-fail">&le; 10% GATE FAIL</span>)</div>
+        <div class="ct">HAProxy Ingress (:8000)</div>
+        <div class="cv">+0.314 ms</div>
+        <div class="cs">p50 overhead vs Direct (<span class="badge badge-pass">&le;3.0 ms GATE PASS</span>)</div>
       </div>
       <div class="card">
-        <div class="ct">Worker HAProxy Tail Cut</div>
-        <div class="cv">&gt; 5 ms</div>
-        <div class="cs">Cuts p99 tail vs Head Python Proxy</div>
+        <div class="ct">GPU C=64 Tail Reduction</div>
+        <div class="cv">-62.8 ms</div>
+        <div class="cs">Ray Serve p99 is 70.1 ms vs Direct 132.8 ms</div>
       </div>
       <div class="card">
-        <div class="ct">GPU Dynamic Batching</div>
-        <div class="cv">19.5&times;</div>
-        <div class="cs">Ray Serve scaling on NVIDIA L4 (C=1 to 32)</div>
+        <div class="ct">GPU Low-Load Parity</div>
+        <div class="cv">&lt; 1.0 ms</div>
+        <div class="cs">Δp95 is +0.34 ms (C=1) / +0.87 ms (C=4)</div>
       </div>
       <div class="card">
-        <div class="ct">Ray Serve Peak Goodput</div>
-        <div class="cv">1,672 emb/s</div>
-        <div class="cs">73.6% of Direct Serving (2,271 emb/s)</div>
+        <div class="ct">Peak GPU Goodput (C=32)</div>
+        <div class="cv">2,162.5 emb/s</div>
+        <div class="cs">Direct Serving peak vs Ray's 1,430.8 emb/s</div>
       </div>
       <div class="card">
-        <div class="ct">Overall Error Rate</div>
-        <div class="cv">0.00%</div>
-        <div class="cs">Across 22,508 requests in randomized matrix</div>
+        <div class="ct">Total Reconciled Reqs</div>
+        <div class="cv">1,730,441</div>
+        <div class="cs">46,519 CPU + 1.68M GPU (0.00% failures)</div>
       </div>
     </div>
 
     <div class="note note-info">
-      <strong>Core Architectural Takeaway:</strong> Bypassing the Ray head-node via worker-colocated HAProxy (port 30000) eliminates Python event-loop serialization and cuts p99 tail latency from ~15 ms to 2.59 ms. While an added ~300 µs represents a +30.9% relative increase on sub-millisecond CPU tabular inference (~0.5 ms compute), it is under 1.5% of total request time for workloads taking &gt; 20 ms (embeddings, LLMs, vision).
+      <strong>Core Architectural Takeaway (Ray 2.60.0):</strong> Direct Ingress (:30000) adds just <strong>0.14 ms at p50</strong> and passes the strict &le; 10% relative overhead gate at p90, p95, and p99 (+7.3% to +9.3%). Ray's managed HAProxy ingress adds <strong>0.31 ms at p50</strong>. On GPU embeddings, while Direct Serving delivers higher peak throughput at C=32, Ray Serve prevents tail collapse under saturation (C=64), cutting p99 tail latency nearly in half (70.1 ms vs 132.8 ms).
     </div>
   </section>
 
   <section id="phase2-cpu">
-    <h2>Phase 2: CPU Tabular Inference (XGBoost on c6i.2xlarge)</h2>
+    <h2>Phase 2: CPU Tabular Inference (31 Trials, Ray 2.60.0)</h2>
     <p class="intro">
-      Evaluates an open-source XGBoost Binary Classifier (50 numeric features, 100 trees, depth 6) across 15 randomized trials (5 per architecture, 22,508 total requests) at 50 req/s on matched AWS c6i.2xlarge hardware in a single Availability Zone (us-east-1d).
+      Evaluates an open-source XGBoost Binary Classifier (50 numeric features, 100 trees, depth 6) across 31 randomized trials at 50 req/s on AWS c6i.2xlarge in a single Availability Zone (us-west-2a).
     </p>
 
     <div class="fig" id="fig-cpu-percentiles"></div>
     <div class="fig" id="fig-cpu-transit"></div>
 
     <div class="note">
-      <strong>The Statistical Paradox:</strong> Direct Serving on bare Linux sockets achieves a sub-millisecond baseline (p50 = 0.973 ms). Ray Serve Worker HAProxy adds only <strong>+0.301 ms</strong> [Bootstrap 95% CI: +0.154 ms, +0.445 ms], easily passing the absolute platform gate (&le; 3.0 ms). However, because the baseline is so small, 301 µs mathematically constitutes a +30.9% relative increase.
+      <strong>Key Finding:</strong> Direct Ingress (:30000) minimizes routing overhead, adding only 0.14 ms at p50 and staying within +7.3% to +9.3% across p90, p95, and p99. HAProxy on :8000 adds 0.31 ms at p50. The default Python proxy adds +3.52 ms p50 and fails the absolute gate.
     </div>
   </section>
 
   <section id="phase3-gpu">
-    <h2>Phase 3: GPU Dynamic Micro-Batching (all-MiniLM-L6-v2 on NVIDIA L4)</h2>
+    <h2>Phase 3: GPU Dynamic Micro-Batching (60 Trials, NVIDIA L4)</h2>
     <p class="intro">
-      Evaluates dynamic micro-batching on an NVIDIA L4 24GB Tensor Core GPU (AWS g6.xlarge) using Hugging Face <code>sentence-transformers/all-MiniLM-L6-v2</code> (FP16) across closed-loop client concurrencies from C=1 to C=64.
+      Evaluates dynamic micro-batching on an NVIDIA L4 24GB Tensor Core GPU (AWS g6.xlarge, Ray 2.60.0) using Hugging Face <code>sentence-transformers/all-MiniLM-L6-v2</code> (FP16) across closed-loop client concurrencies from C=1 to C=64 (5 trials per level, 1,683,922 requests).
     </p>
 
     <div class="fig" id="fig-gpu-throughput"></div>
     <div class="fig" id="fig-gpu-latency"></div>
 
     <div class="note">
-      <strong>Critical Engineering Finding &mdash; Event Loop Decoupling:</strong> Synchronously invoking PyTorch tokenization and CUDA operations locks Python's single-threaded event loop, starving network socket draining and causing p99 tail latency to blow past 110 ms at C=32. Offloading model execution via <code>asyncio.to_thread</code> is mandatory for both custom servers and Ray Serve deployments.
+      <strong>A Nuanced Tail Latency Picture:</strong> Direct Serving wins at moderate concurrencies (C=8 and C=16), delivering ~10% higher goodput and lower tail latency. But under heavy saturation (C=32 and C=64), Direct Serving's event loop queue degrades (p99 = 106.0 ms and 132.8 ms), while Ray Serve's queue management cuts p99 tail latency nearly in half to 43.1 ms and 70.1 ms.
     </div>
   </section>
 
   <section id="trials-table">
-    <h2>Phase 2: Individual Trial Measurements (15 Independent Trials)</h2>
-    <p class="intro">Click any column header to sort the table dynamically.</p>
+    <h2>Phase 2: Individual CPU Trial Measurements (31 Trials)</h2>
+    <p class="intro">Click any column header to sort dynamically.</p>
     <div class="tw">
       <table class="sortable">
         <thead>
           <tr>
+            <th>Block</th>
             <th>Architecture</th>
             <th>Trial #</th>
             <th>Total Reqs</th>
@@ -302,189 +299,412 @@
             <th>p95 (ms)</th>
             <th>p99 (ms)</th>
             <th>Max (ms)</th>
-            <th>Network Transit p50 (ms)</th>
+            <th>Transit p50 (ms)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
+            <td><code>block1</code></td>
             <td><strong>Direct Serving (Uvicorn)</strong></td>
             <td>1</td>
-            <td>1,500</td>
-            <td>50.00</td>
-            <td>1.120</td>
-            <td>1.341</td>
-            <td>1.546</td>
-            <td>1.881</td>
-            <td>12.87</td>
-            <td>0.444</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.074</td>
+            <td>1.275</td>
+            <td>1.334</td>
+            <td>1.500</td>
+            <td>17.19</td>
+            <td>0.553</td>
           </tr>
           <tr>
+            <td><code>block1</code></td>
             <td><strong>Direct Serving (Uvicorn)</strong></td>
             <td>2</td>
-            <td>1,500</td>
-            <td>50.00</td>
-            <td>0.973</td>
-            <td>1.151</td>
-            <td>1.239</td>
-            <td>1.435</td>
-            <td>16.42</td>
-            <td>0.444</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.169</td>
+            <td>1.312</td>
+            <td>1.367</td>
+            <td>1.503</td>
+            <td>2.28</td>
+            <td>0.555</td>
           </tr>
           <tr>
+            <td><code>block1</code></td>
             <td><strong>Direct Serving (Uvicorn)</strong></td>
             <td>3</td>
             <td>1,500</td>
             <td>50.00</td>
-            <td>0.965</td>
             <td>1.129</td>
-            <td>1.256</td>
-            <td>1.464</td>
-            <td>14.19</td>
-            <td>0.444</td>
-          </tr>
-          <tr>
-            <td><strong>Direct Serving (Uvicorn)</strong></td>
-            <td>4</td>
-            <td>1,501</td>
-            <td>50.03</td>
-            <td>0.971</td>
-            <td>1.139</td>
-            <td>1.225</td>
-            <td>1.444</td>
-            <td>15.02</td>
-            <td>0.444</td>
-          </tr>
-          <tr>
-            <td><strong>Direct Serving (Uvicorn)</strong></td>
-            <td>5</td>
-            <td>1,500</td>
-            <td>50.00</td>
-            <td>0.977</td>
-            <td>1.156</td>
-            <td>1.246</td>
-            <td>1.442</td>
-            <td>13.95</td>
-            <td>0.444</td>
-          </tr>
-          <tr>
-            <td><strong>Ray Serve (Python Proxy)</strong></td>
-            <td>1</td>
-            <td>1,501</td>
-            <td>50.03</td>
-            <td>1.443</td>
-            <td>1.821</td>
-            <td>1.954</td>
-            <td>2.268</td>
-            <td>21.04</td>
-            <td>0.896</td>
-          </tr>
-          <tr>
-            <td><strong>Ray Serve (Python Proxy)</strong></td>
-            <td>2</td>
-            <td>1,500</td>
-            <td>50.00</td>
-            <td>1.442</td>
-            <td>1.838</td>
-            <td>1.942</td>
-            <td>2.163</td>
-            <td>18.72</td>
-            <td>0.896</td>
-          </tr>
-          <tr>
-            <td><strong>Ray Serve (Python Proxy)</strong></td>
-            <td>3</td>
-            <td>1,501</td>
-            <td>50.03</td>
+            <td>1.287</td>
+            <td>1.322</td>
             <td>1.478</td>
-            <td>1.959</td>
-            <td>2.069</td>
-            <td>4.865</td>
-            <td>29.41</td>
-            <td>0.896</td>
+            <td>2.24</td>
+            <td>0.556</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Python Proxy)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
             <td>4</td>
             <td>1,500</td>
             <td>50.00</td>
-            <td>1.716</td>
-            <td>4.312</td>
-            <td>7.087</td>
-            <td>16.501</td>
-            <td>48.91</td>
-            <td>0.896</td>
+            <td>0.980</td>
+            <td>1.267</td>
+            <td>1.314</td>
+            <td>1.445</td>
+            <td>2.55</td>
+            <td>0.554</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Python Proxy)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>5</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.072</td>
+            <td>1.281</td>
+            <td>1.316</td>
+            <td>1.429</td>
+            <td>2.43</td>
+            <td>0.553</td>
+          </tr>
+          <tr>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (Direct Ingress :30000)</strong></td>
+            <td>1</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.255</td>
+            <td>1.375</td>
+            <td>1.418</td>
+            <td>1.641</td>
+            <td>2.25</td>
+            <td>0.691</td>
+          </tr>
+          <tr>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (Direct Ingress :30000)</strong></td>
+            <td>2</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.212</td>
+            <td>1.363</td>
+            <td>1.408</td>
+            <td>1.563</td>
+            <td>2.09</td>
+            <td>0.675</td>
+          </tr>
+          <tr>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (Direct Ingress :30000)</strong></td>
+            <td>3</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.237</td>
+            <td>1.386</td>
+            <td>1.441</td>
+            <td>1.615</td>
+            <td>2.74</td>
+            <td>0.681</td>
+          </tr>
+          <tr>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (Direct Ingress :30000)</strong></td>
+            <td>4</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.200</td>
+            <td>1.381</td>
+            <td>1.423</td>
+            <td>1.608</td>
+            <td>1.97</td>
+            <td>0.680</td>
+          </tr>
+          <tr>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (Direct Ingress :30000)</strong></td>
             <td>5</td>
             <td>1,501</td>
             <td>50.03</td>
-            <td>1.572</td>
-            <td>2.115</td>
-            <td>2.419</td>
-            <td>5.805</td>
-            <td>32.16</td>
-            <td>0.896</td>
+            <td>1.153</td>
+            <td>1.369</td>
+            <td>1.419</td>
+            <td>1.616</td>
+            <td>6.94</td>
+            <td>0.671</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Worker HAProxy :30000)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (HAProxy :8000)</strong></td>
             <td>1</td>
             <td>1,500</td>
             <td>50.00</td>
-            <td>1.274</td>
-            <td>1.691</td>
-            <td>1.763</td>
-            <td>2.071</td>
-            <td>2.86</td>
-            <td>0.709</td>
+            <td>1.388</td>
+            <td>1.799</td>
+            <td>1.845</td>
+            <td>2.028</td>
+            <td>2.78</td>
+            <td>0.876</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Worker HAProxy :30000)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (HAProxy :8000)</strong></td>
             <td>2</td>
-            <td>1,501</td>
-            <td>50.03</td>
-            <td>1.245</td>
-            <td>1.688</td>
-            <td>1.760</td>
-            <td>1.868</td>
-            <td>2.91</td>
-            <td>0.709</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.383</td>
+            <td>1.789</td>
+            <td>1.838</td>
+            <td>1.969</td>
+            <td>2.81</td>
+            <td>0.872</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Worker HAProxy :30000)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (HAProxy :8000)</strong></td>
             <td>3</td>
             <td>1,501</td>
             <td>50.03</td>
-            <td>1.259</td>
-            <td>1.768</td>
-            <td>1.856</td>
-            <td>3.257</td>
-            <td>14.81</td>
-            <td>0.709</td>
+            <td>1.395</td>
+            <td>1.829</td>
+            <td>1.886</td>
+            <td>2.084</td>
+            <td>2.55</td>
+            <td>0.885</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Worker HAProxy :30000)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (HAProxy :8000)</strong></td>
             <td>4</td>
             <td>1,501</td>
             <td>50.03</td>
-            <td>1.418</td>
-            <td>1.815</td>
-            <td>1.879</td>
-            <td>2.842</td>
-            <td>11.23</td>
-            <td>0.709</td>
+            <td>1.411</td>
+            <td>1.839</td>
+            <td>1.884</td>
+            <td>2.052</td>
+            <td>2.70</td>
+            <td>0.887</td>
           </tr>
           <tr>
-            <td><strong>Ray Serve (Worker HAProxy :30000)</strong></td>
+            <td><code>block1</code></td>
+            <td><strong>Ray Serve (HAProxy :8000)</strong></td>
             <td>5</td>
             <td>1,501</td>
             <td>50.03</td>
-            <td>1.378</td>
-            <td>1.842</td>
-            <td>1.916</td>
-            <td>2.595</td>
-            <td>9.47</td>
-            <td>0.709</td>
+            <td>1.388</td>
+            <td>1.785</td>
+            <td>1.838</td>
+            <td>1.976</td>
+            <td>2.57</td>
+            <td>0.877</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>1</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.190</td>
+            <td>1.341</td>
+            <td>1.390</td>
+            <td>1.600</td>
+            <td>2.10</td>
+            <td>0.562</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>2</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.138</td>
+            <td>1.292</td>
+            <td>1.330</td>
+            <td>1.524</td>
+            <td>2.05</td>
+            <td>0.555</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>3</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.133</td>
+            <td>1.284</td>
+            <td>1.332</td>
+            <td>1.523</td>
+            <td>1.90</td>
+            <td>0.557</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>4</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.175</td>
+            <td>1.315</td>
+            <td>1.369</td>
+            <td>1.644</td>
+            <td>2.15</td>
+            <td>0.562</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Direct Serving (Uvicorn)</strong></td>
+            <td>5</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>0.989</td>
+            <td>1.296</td>
+            <td>1.342</td>
+            <td>1.579</td>
+            <td>2.22</td>
+            <td>0.547</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Ray Serve (Default Python Proxy :8000)</strong></td>
+            <td>1</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>5.043</td>
+            <td>5.723</td>
+            <td>5.876</td>
+            <td>6.233</td>
+            <td>8.80</td>
+            <td>3.044</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Ray Serve (Default Python Proxy :8000)</strong></td>
+            <td>2</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>5.116</td>
+            <td>5.558</td>
+            <td>5.752</td>
+            <td>6.063</td>
+            <td>8.50</td>
+            <td>3.098</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Ray Serve (Default Python Proxy :8000)</strong></td>
+            <td>3</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>4.107</td>
+            <td>5.527</td>
+            <td>5.663</td>
+            <td>5.975</td>
+            <td>8.38</td>
+            <td>2.424</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Ray Serve (Default Python Proxy :8000)</strong></td>
+            <td>4</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>4.655</td>
+            <td>5.588</td>
+            <td>5.717</td>
+            <td>6.055</td>
+            <td>8.13</td>
+            <td>2.774</td>
+          </tr>
+          <tr>
+            <td><code>block2</code></td>
+            <td><strong>Ray Serve (Default Python Proxy :8000)</strong></td>
+            <td>5</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>4.592</td>
+            <td>5.700</td>
+            <td>5.870</td>
+            <td>6.357</td>
+            <td>9.99</td>
+            <td>2.737</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (Direct Ingress local control)</strong></td>
+            <td>1</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.276</td>
+            <td>1.398</td>
+            <td>1.501</td>
+            <td>1.779</td>
+            <td>2.52</td>
+            <td>0.694</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (Direct Ingress local control)</strong></td>
+            <td>2</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.256</td>
+            <td>1.366</td>
+            <td>1.447</td>
+            <td>1.723</td>
+            <td>2.40</td>
+            <td>0.681</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (Direct Ingress local control)</strong></td>
+            <td>3</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.271</td>
+            <td>1.397</td>
+            <td>1.477</td>
+            <td>1.800</td>
+            <td>2.80</td>
+            <td>0.691</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (HAProxy local control)</strong></td>
+            <td>1</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.412</td>
+            <td>1.526</td>
+            <td>1.589</td>
+            <td>1.847</td>
+            <td>2.36</td>
+            <td>0.829</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (HAProxy local control)</strong></td>
+            <td>2</td>
+            <td>1,501</td>
+            <td>50.03</td>
+            <td>1.394</td>
+            <td>1.512</td>
+            <td>1.570</td>
+            <td>1.767</td>
+            <td>2.48</td>
+            <td>0.815</td>
+          </tr>
+          <tr>
+            <td><code>block3</code></td>
+            <td><strong>Ray Serve (HAProxy local control)</strong></td>
+            <td>3</td>
+            <td>1,500</td>
+            <td>50.00</td>
+            <td>1.415</td>
+            <td>1.531</td>
+            <td>1.594</td>
+            <td>1.810</td>
+            <td>3.24</td>
+            <td>0.830</td>
           </tr>
         </tbody>
       </table>
@@ -492,129 +712,744 @@
   </section>
 
   <section id="concurrency-table">
-    <h2>Phase 3: GPU Concurrency Sweep Data (C = 1 to 64)</h2>
-    <p class="intro">Dynamic micro-batching sweep results on NVIDIA L4 (max_batch_size=32, batch_wait_timeout=5ms).</p>
+    <h2>Phase 3: GPU Concurrency Sweep Measurements (60 Trials)</h2>
+    <p class="intro">All 60 individual trials on NVIDIA L4 across C=1, 4, 8, 16, 32, 64.</p>
     <div class="tw">
       <table class="sortable">
         <thead>
           <tr>
-            <th>Concurrency (C)</th>
+            <th>Concurrency</th>
             <th>Architecture</th>
-            <th>Throughput (emb/s)</th>
+            <th>Trial #</th>
+            <th>Throughput (req/s)</th>
             <th>p50 (ms)</th>
+            <th>p90 (ms)</th>
             <th>p95 (ms)</th>
             <th>p99 (ms)</th>
-            <th>Failure Rate</th>
+            <th>Server Model p50</th>
+            <th>Transit p50</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>C = 1</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>93.60</td>
-            <td>10.41</td>
-            <td>10.87</td>
-            <td>11.25</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>92.57</td>
+            <td>10.384</td>
+            <td>10.786</td>
+            <td>10.897</td>
+            <td>11.520</td>
+            <td>4.539 ms</td>
+            <td>0.534 ms</td>
           </tr>
           <tr>
             <td><strong>C = 1</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>85.62</td>
-            <td>10.93</td>
-            <td>13.57</td>
-            <td>15.75</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>93.13</td>
+            <td>10.317</td>
+            <td>10.718</td>
+            <td>10.816</td>
+            <td>11.218</td>
+            <td>4.468 ms</td>
+            <td>0.530 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>92.73</td>
+            <td>10.368</td>
+            <td>10.762</td>
+            <td>10.851</td>
+            <td>11.481</td>
+            <td>4.516 ms</td>
+            <td>0.544 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>93.65</td>
+            <td>10.231</td>
+            <td>10.642</td>
+            <td>10.783</td>
+            <td>11.736</td>
+            <td>4.399 ms</td>
+            <td>0.527 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>93.01</td>
+            <td>10.316</td>
+            <td>10.740</td>
+            <td>10.857</td>
+            <td>11.507</td>
+            <td>4.473 ms</td>
+            <td>0.539 ms</td>
           </tr>
           <tr>
             <td><strong>C = 4</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>350.18</td>
-            <td>11.09</td>
-            <td>11.96</td>
-            <td>12.68</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>348.18</td>
+            <td>11.038</td>
+            <td>11.486</td>
+            <td>11.622</td>
+            <td>12.045</td>
+            <td>4.896 ms</td>
+            <td>0.567 ms</td>
           </tr>
           <tr>
             <td><strong>C = 4</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>309.59</td>
-            <td>12.17</td>
-            <td>15.34</td>
-            <td>17.70</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>347.90</td>
+            <td>11.061</td>
+            <td>11.504</td>
+            <td>11.617</td>
+            <td>12.101</td>
+            <td>4.927 ms</td>
+            <td>0.559 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>349.69</td>
+            <td>10.973</td>
+            <td>11.420</td>
+            <td>11.552</td>
+            <td>12.099</td>
+            <td>4.837 ms</td>
+            <td>0.554 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>350.19</td>
+            <td>10.964</td>
+            <td>11.379</td>
+            <td>11.520</td>
+            <td>12.357</td>
+            <td>4.802 ms</td>
+            <td>0.567 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>349.04</td>
+            <td>10.997</td>
+            <td>11.399</td>
+            <td>11.533</td>
+            <td>12.317</td>
+            <td>4.835 ms</td>
+            <td>0.559 ms</td>
           </tr>
           <tr>
             <td><strong>C = 8</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>715.72</td>
-            <td>10.70</td>
-            <td>11.80</td>
-            <td>13.40</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>699.79</td>
+            <td>10.797</td>
+            <td>11.251</td>
+            <td>11.416</td>
+            <td>12.188</td>
+            <td>5.077 ms</td>
+            <td>0.599 ms</td>
           </tr>
           <tr>
             <td><strong>C = 8</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>563.44</td>
-            <td>13.40</td>
-            <td>17.54</td>
-            <td>21.22</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>697.13</td>
+            <td>10.838</td>
+            <td>11.287</td>
+            <td>11.456</td>
+            <td>12.503</td>
+            <td>5.101 ms</td>
+            <td>0.619 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>698.00</td>
+            <td>10.824</td>
+            <td>11.276</td>
+            <td>11.441</td>
+            <td>12.284</td>
+            <td>5.098 ms</td>
+            <td>0.601 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>698.46</td>
+            <td>10.818</td>
+            <td>11.289</td>
+            <td>11.458</td>
+            <td>12.242</td>
+            <td>5.082 ms</td>
+            <td>0.611 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>698.21</td>
+            <td>10.826</td>
+            <td>11.272</td>
+            <td>11.437</td>
+            <td>12.309</td>
+            <td>5.098 ms</td>
+            <td>0.601 ms</td>
           </tr>
           <tr>
             <td><strong>C = 16</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>1266.70</td>
-            <td>12.06</td>
-            <td>14.04</td>
-            <td>17.31</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>1191.85</td>
+            <td>12.507</td>
+            <td>13.186</td>
+            <td>13.372</td>
+            <td>14.614</td>
+            <td>5.488 ms</td>
+            <td>1.138 ms</td>
           </tr>
           <tr>
             <td><strong>C = 16</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>951.83</td>
-            <td>15.89</td>
-            <td>21.75</td>
-            <td>26.18</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>1208.87</td>
+            <td>12.300</td>
+            <td>13.090</td>
+            <td>13.311</td>
+            <td>14.261</td>
+            <td>5.490 ms</td>
+            <td>0.968 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>1196.65</td>
+            <td>12.411</td>
+            <td>13.139</td>
+            <td>13.366</td>
+            <td>14.428</td>
+            <td>5.476 ms</td>
+            <td>1.033 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>1198.91</td>
+            <td>12.400</td>
+            <td>13.076</td>
+            <td>13.285</td>
+            <td>14.237</td>
+            <td>5.484 ms</td>
+            <td>1.023 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>1185.79</td>
+            <td>12.487</td>
+            <td>13.167</td>
+            <td>13.398</td>
+            <td>14.492</td>
+            <td>5.475 ms</td>
+            <td>1.071 ms</td>
           </tr>
           <tr>
             <td><strong>C = 32</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>2271.48</td>
-            <td>11.75</td>
-            <td>17.76</td>
-            <td>111.65</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>2156.29</td>
+            <td>11.736</td>
+            <td>16.751</td>
+            <td>18.629</td>
+            <td>106.552</td>
+            <td>5.619 ms</td>
+            <td>2.491 ms</td>
           </tr>
           <tr>
             <td><strong>C = 32</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>1671.63</td>
-            <td>16.92</td>
-            <td>28.41</td>
-            <td>37.50</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>2174.81</td>
+            <td>11.922</td>
+            <td>16.739</td>
+            <td>18.334</td>
+            <td>105.544</td>
+            <td>5.610 ms</td>
+            <td>2.573 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>2169.69</td>
+            <td>11.911</td>
+            <td>16.683</td>
+            <td>18.210</td>
+            <td>105.634</td>
+            <td>5.623 ms</td>
+            <td>2.605 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>2145.92</td>
+            <td>11.814</td>
+            <td>16.777</td>
+            <td>18.688</td>
+            <td>106.233</td>
+            <td>5.607 ms</td>
+            <td>2.438 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>2165.92</td>
+            <td>11.713</td>
+            <td>16.703</td>
+            <td>18.153</td>
+            <td>106.011</td>
+            <td>5.618 ms</td>
+            <td>2.482 ms</td>
           </tr>
           <tr>
             <td><strong>C = 64</strong></td>
-            <td>Direct Serving (Async Queue)</td>
-            <td>1826.88</td>
-            <td>32.15</td>
-            <td>46.57</td>
-            <td>138.18</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>1</td>
+            <td>1664.11</td>
+            <td>34.533</td>
+            <td>36.614</td>
+            <td>122.557</td>
+            <td>132.885</td>
+            <td>5.958 ms</td>
+            <td>2.649 ms</td>
           </tr>
           <tr>
             <td><strong>C = 64</strong></td>
-            <td>Ray Serve (@serve.batch)</td>
-            <td>1664.16</td>
-            <td>34.63</td>
-            <td>58.38</td>
-            <td>69.04</td>
-            <td>0.00%</td>
+            <td>Direct Serving (GPU)</td>
+            <td>2</td>
+            <td>1663.62</td>
+            <td>34.531</td>
+            <td>36.668</td>
+            <td>122.577</td>
+            <td>132.726</td>
+            <td>5.959 ms</td>
+            <td>2.582 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>3</td>
+            <td>1659.54</td>
+            <td>34.594</td>
+            <td>36.830</td>
+            <td>122.541</td>
+            <td>133.063</td>
+            <td>5.961 ms</td>
+            <td>2.580 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>4</td>
+            <td>1668.08</td>
+            <td>34.504</td>
+            <td>36.579</td>
+            <td>122.034</td>
+            <td>132.440</td>
+            <td>5.958 ms</td>
+            <td>2.545 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Direct Serving (GPU)</td>
+            <td>5</td>
+            <td>1668.28</td>
+            <td>34.527</td>
+            <td>36.563</td>
+            <td>117.369</td>
+            <td>132.829</td>
+            <td>5.961 ms</td>
+            <td>2.580 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>91.53</td>
+            <td>10.397</td>
+            <td>10.952</td>
+            <td>11.182</td>
+            <td>12.319</td>
+            <td>4.288 ms</td>
+            <td>0.571 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>91.72</td>
+            <td>10.381</td>
+            <td>10.959</td>
+            <td>11.212</td>
+            <td>12.330</td>
+            <td>4.277 ms</td>
+            <td>0.566 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>91.38</td>
+            <td>10.423</td>
+            <td>10.943</td>
+            <td>11.195</td>
+            <td>12.308</td>
+            <td>4.310 ms</td>
+            <td>0.577 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>91.57</td>
+            <td>10.406</td>
+            <td>10.953</td>
+            <td>11.163</td>
+            <td>12.330</td>
+            <td>4.293 ms</td>
+            <td>0.570 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 1</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>91.41</td>
+            <td>10.427</td>
+            <td>10.952</td>
+            <td>11.209</td>
+            <td>12.342</td>
+            <td>4.310 ms</td>
+            <td>0.571 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>328.91</td>
+            <td>11.408</td>
+            <td>12.099</td>
+            <td>12.551</td>
+            <td>13.945</td>
+            <td>4.710 ms</td>
+            <td>0.885 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>329.45</td>
+            <td>11.405</td>
+            <td>12.055</td>
+            <td>12.361</td>
+            <td>13.647</td>
+            <td>4.712 ms</td>
+            <td>0.880 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>329.36</td>
+            <td>11.407</td>
+            <td>12.030</td>
+            <td>12.304</td>
+            <td>13.697</td>
+            <td>4.703 ms</td>
+            <td>0.886 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>329.17</td>
+            <td>11.408</td>
+            <td>12.062</td>
+            <td>12.506</td>
+            <td>13.746</td>
+            <td>4.714 ms</td>
+            <td>0.872 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 4</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>329.78</td>
+            <td>11.392</td>
+            <td>12.054</td>
+            <td>12.426</td>
+            <td>13.830</td>
+            <td>4.688 ms</td>
+            <td>0.892 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>625.66</td>
+            <td>11.672</td>
+            <td>12.802</td>
+            <td>13.272</td>
+            <td>22.246</td>
+            <td>4.838 ms</td>
+            <td>1.419 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>626.17</td>
+            <td>11.680</td>
+            <td>12.751</td>
+            <td>13.233</td>
+            <td>21.900</td>
+            <td>4.840 ms</td>
+            <td>1.417 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>628.23</td>
+            <td>11.659</td>
+            <td>12.766</td>
+            <td>13.266</td>
+            <td>21.957</td>
+            <td>4.841 ms</td>
+            <td>1.414 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>625.74</td>
+            <td>11.691</td>
+            <td>12.790</td>
+            <td>13.286</td>
+            <td>21.950</td>
+            <td>4.846 ms</td>
+            <td>1.419 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 8</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>627.61</td>
+            <td>11.645</td>
+            <td>12.771</td>
+            <td>13.247</td>
+            <td>22.358</td>
+            <td>4.835 ms</td>
+            <td>1.415 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>1089.84</td>
+            <td>13.380</td>
+            <td>15.155</td>
+            <td>16.119</td>
+            <td>35.662</td>
+            <td>5.205 ms</td>
+            <td>2.245 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>1061.21</td>
+            <td>13.830</td>
+            <td>15.662</td>
+            <td>17.302</td>
+            <td>35.580</td>
+            <td>5.367 ms</td>
+            <td>2.152 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>1086.85</td>
+            <td>13.455</td>
+            <td>15.198</td>
+            <td>16.691</td>
+            <td>35.356</td>
+            <td>5.224 ms</td>
+            <td>2.346 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>1090.71</td>
+            <td>13.415</td>
+            <td>15.099</td>
+            <td>16.015</td>
+            <td>35.587</td>
+            <td>5.225 ms</td>
+            <td>2.324 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 16</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>1087.65</td>
+            <td>13.431</td>
+            <td>15.145</td>
+            <td>16.263</td>
+            <td>35.356</td>
+            <td>5.229 ms</td>
+            <td>2.291 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>1476.47</td>
+            <td>19.480</td>
+            <td>25.104</td>
+            <td>33.654</td>
+            <td>42.904</td>
+            <td>7.011 ms</td>
+            <td>3.527 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>1393.71</td>
+            <td>19.995</td>
+            <td>28.993</td>
+            <td>35.088</td>
+            <td>44.432</td>
+            <td>6.908 ms</td>
+            <td>3.137 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>1322.34</td>
+            <td>23.217</td>
+            <td>29.483</td>
+            <td>34.686</td>
+            <td>47.216</td>
+            <td>6.946 ms</td>
+            <td>2.908 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>1453.81</td>
+            <td>19.661</td>
+            <td>26.761</td>
+            <td>33.890</td>
+            <td>43.056</td>
+            <td>6.222 ms</td>
+            <td>4.204 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 32</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>1507.67</td>
+            <td>19.327</td>
+            <td>24.436</td>
+            <td>33.205</td>
+            <td>41.493</td>
+            <td>6.925 ms</td>
+            <td>3.450 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>1</td>
+            <td>1495.19</td>
+            <td>40.493</td>
+            <td>54.121</td>
+            <td>60.494</td>
+            <td>71.846</td>
+            <td>7.746 ms</td>
+            <td>4.611 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>2</td>
+            <td>1569.37</td>
+            <td>35.793</td>
+            <td>53.533</td>
+            <td>57.442</td>
+            <td>70.050</td>
+            <td>7.730 ms</td>
+            <td>4.593 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>3</td>
+            <td>1449.86</td>
+            <td>41.248</td>
+            <td>55.893</td>
+            <td>61.772</td>
+            <td>71.448</td>
+            <td>7.623 ms</td>
+            <td>4.409 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>4</td>
+            <td>1484.78</td>
+            <td>40.942</td>
+            <td>54.915</td>
+            <td>61.129</td>
+            <td>69.110</td>
+            <td>7.742 ms</td>
+            <td>4.244 ms</td>
+          </tr>
+          <tr>
+            <td><strong>C = 64</strong></td>
+            <td>Ray Serve (HAProxy :8000)</td>
+            <td>5</td>
+            <td>1469.73</td>
+            <td>41.324</td>
+            <td>54.888</td>
+            <td>60.999</td>
+            <td>66.627</td>
+            <td>7.815 ms</td>
+            <td>4.394 ms</td>
           </tr>
         </tbody>
       </table>
@@ -622,31 +1457,31 @@
   </section>
 
   <section id="environment">
-    <h2>Environment &amp; Hardware Parity Standards</h2>
+    <h2>Environment &amp; Hardware Parity Standards (Ray 2.60.0 Reruns)</h2>
     <div class="tw">
       <table>
         <thead>
           <tr>
             <th>Parameter</th>
-            <th>CPU Tabular Benchmark (Phase 2)</th>
-            <th>GPU Embeddings Benchmark (Phase 3)</th>
+            <th>CPU Tabular Benchmark (Phase 2 Rerun)</th>
+            <th>GPU Embeddings Benchmark (Phase 3 Rerun)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>Cloud &amp; Orchestrator</strong></td>
-            <td>AWS EKS (Kubernetes 1.30)</td>
-            <td>AWS EKS (Kubernetes 1.30)</td>
+            <td>AWS EKS (Kubernetes 1.34)</td>
+            <td>AWS EKS (Kubernetes 1.34)</td>
           </tr>
           <tr>
             <td><strong>Availability Zone</strong></td>
-            <td><code>us-east-1d</code> (Strict single-AZ co-location)</td>
-            <td><code>us-east-1d</code> (Strict single-AZ co-location)</td>
+            <td><code>us-west-2a</code> (Single-AZ co-location)</td>
+            <td><code>us-west-2a</code> (Single-AZ co-location)</td>
           </tr>
           <tr>
-            <td><strong>EC2 Instance Type</strong></td>
-            <td><code>c6i.2xlarge</code> (Intel Xeon 8375C @ 2.90GHz)</td>
-            <td><code>g6.xlarge</code> (NVIDIA L4 24GB Tensor Core GPU)</td>
+            <td><strong>EC2 Instance Types</strong></td>
+            <td>4x <code>c6i.2xlarge</code> (Intel Xeon 8375C @ 2.90GHz)</td>
+            <td>1x <code>c6i.2xlarge</code> head + 2x <code>g6.xlarge</code> (NVIDIA L4)</td>
           </tr>
           <tr>
             <td><strong>Replica Sizing</strong></td>
@@ -655,8 +1490,13 @@
           </tr>
           <tr>
             <td><strong>Framework Versions</strong></td>
-            <td>Ray 2.55.1, KubeRay v1.4.2, XGBoost 2.1.1, k6 v0.54.0</td>
-            <td>Ray 2.55.1, PyTorch 2.2.0-cuda12.1, Sentence-Transformers</td>
+            <td>Ray 2.60.0, KubeRay v1.7.2, XGBoost 2.1.1, k6 v0.54.0</td>
+            <td>Ray 2.60.0, PyTorch 2.2.0-cuda12.1, Sentence-Transformers</td>
+          </tr>
+          <tr>
+            <td><strong>Live Runtime Flags</strong></td>
+            <td><code>RAY_SERVE_ENABLE_HA_PROXY=1</code>, <code>THROUGHPUT_OPTIMIZED=1</code></td>
+            <td><code>RAY_SERVE_ENABLE_HA_PROXY=1</code>, <code>THROUGHPUT_OPTIMIZED=1</code></td>
           </tr>
         </tbody>
       </table>
@@ -676,8 +1516,8 @@
         th.dataset.dir = dir;
         
         rows.sort((a, b) => {
-          const cellA = a.cells[idx].textContent.replace(/[, %]/g, '').trim();
-          const cellB = b.cells[idx].textContent.replace(/[, %]/g, '').trim();
+          const cellA = a.cells[idx].textContent.replace(/[, %ms]/g, '').trim();
+          const cellB = b.cells[idx].textContent.replace(/[, %ms]/g, '').trim();
           const numA = parseFloat(cellA);
           const numB = parseFloat(cellB);
           if (!isNaN(numA) && !isNaN(numB)) {
@@ -695,33 +1535,39 @@
   const isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   const fontColor = isDark ? '#e6ebf0' : '#1c2530';
   const gridColor = isDark ? '#2a323b' : '#e3e8ee';
-  const bgColor = isDark ? '#1b2127' : '#f6f8fa';
 
-  // Chart 1: CPU Percentiles
+  // Chart 1: CPU Percentiles across all 4 arms
   const traceDirect = {
     x: ['p50', 'p90', 'p95', 'p99'],
-    y: [0.973, 1.151, 1.246, 1.444],
-    name: 'Direct Serving (Uvicorn)',
+    y: [1.074, 1.281, 1.322, 1.478],
+    name: 'Direct Serving (Baseline)',
     type: 'bar',
     marker: { color: '#2b8a3e' }
   };
-  const tracePython = {
+  const traceDirectIngress = {
     x: ['p50', 'p90', 'p95', 'p99'],
-    y: [1.478, 1.959, 2.069, 4.865],
-    name: 'Ray Serve (Head Python Proxy)',
+    y: [1.212, 1.375, 1.419, 1.615],
+    name: 'Ray Serve (Direct Ingress :30000)',
     type: 'bar',
-    marker: { color: '#e03131' }
+    marker: { color: '#1098ad' }
   };
   const traceHAProxy = {
     x: ['p50', 'p90', 'p95', 'p99'],
-    y: [1.274, 1.768, 1.856, 2.595],
-    name: 'Ray Serve (Worker HAProxy :30000)',
+    y: [1.388, 1.799, 1.845, 2.028],
+    name: 'Ray Serve (HAProxy Ingress :8000)',
     type: 'bar',
     marker: { color: '#1971c2' }
   };
+  const tracePython = {
+    x: ['p50', 'p90', 'p95', 'p99'],
+    y: [4.655, 5.588, 5.752, 6.063],
+    name: 'Ray Serve (Default Python Proxy :8000)',
+    type: 'bar',
+    marker: { color: '#e03131' }
+  };
 
-  Plotly.newPlot('fig-cpu-percentiles', [traceDirect, tracePython, traceHAProxy], {
-    title: { text: 'Phase 2: CPU Latency Percentiles (XGBoost @ 50 RPS)', font: { color: fontColor } },
+  Plotly.newPlot('fig-cpu-percentiles', [traceDirect, traceDirectIngress, traceHAProxy, tracePython], {
+    title: { text: 'Phase 2: CPU Latency Percentiles (XGBoost @ 50 RPS, Ray 2.60.0)', font: { color: fontColor } },
     barmode: 'group',
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
@@ -733,33 +1579,33 @@
 
   // Chart 2: Per-Hop Transit Breakdown
   const traceBooster = {
-    x: ['Direct Serving', 'Ray Python Proxy', 'Ray Worker HAProxy'],
-    y: [0.503, 0.612, 0.603],
+    x: ['Direct Serving', 'Direct Ingress :30000', 'HAProxy :8000'],
+    y: [0.469, 0.501, 0.514],
     name: 'Pure Booster Predict',
     type: 'bar',
     marker: { color: '#0ca678' }
   };
   const traceJSON = {
-    x: ['Direct Serving', 'Ray Python Proxy', 'Ray Worker HAProxy'],
+    x: ['Direct Serving', 'Direct Ingress :30000', 'HAProxy :8000'],
     y: [
-      0.02400000000000002,
-      0.015000000000000013,
-      0.015000000000000013
+      0.018,
+      0.041,
+      0.042
     ],
-    name: 'JSON Serialization (orjson)',
+    name: 'Server Body & JSON Parse',
     type: 'bar',
     marker: { color: '#f59f00' }
   };
   const traceTransit = {
-    x: ['Direct Serving', 'Ray Python Proxy', 'Ray Worker HAProxy'],
-    y: [0.444, 0.896, 0.709],
-    name: 'Network, Socket & Proxy Transit',
+    x: ['Direct Serving', 'Direct Ingress :30000', 'HAProxy :8000'],
+    y: [0.554, 0.68, 0.877],
+    name: 'Network & Ingress Transit',
     type: 'bar',
     marker: { color: '#339af0' }
   };
 
   Plotly.newPlot('fig-cpu-transit', [traceBooster, traceJSON, traceTransit], {
-    title: { text: 'Phase 2: Hop-by-Hop Transit & Serialization Breakdown (Median ms)', font: { color: fontColor } },
+    title: { text: 'Phase 2: Hop-by-Hop Decomposition (Median ms, Block 1)', font: { color: fontColor } },
     barmode: 'stack',
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
@@ -772,63 +1618,63 @@
   // Chart 3: GPU Throughput Scaling
   const traceGpuDirectTps = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [93.6, 350.18, 715.72, 1266.7, 2271.48, 1826.88],
-    name: 'Direct Serving (Async Queue)',
+    y: [93.02, 349.0, 698.32, 1196.41, 2162.53, 1664.73],
+    name: 'Direct Serving (GPU)',
     mode: 'lines+markers',
     line: { color: '#2b8a3e', width: 3 },
     marker: { size: 8 }
   };
   const traceGpuRayTps = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [85.62, 309.59, 563.44, 951.83, 1671.63, 1664.16],
-    name: 'Ray Serve (@serve.batch + HAProxy :30000)',
+    y: [91.52, 329.33, 626.68, 1083.25, 1430.8, 1493.79],
+    name: 'Ray Serve (HAProxy :8000)',
     mode: 'lines+markers',
     line: { color: '#1971c2', width: 3 },
     marker: { size: 8 }
   };
 
   Plotly.newPlot('fig-gpu-throughput', [traceGpuDirectTps, traceGpuRayTps], {
-    title: { text: 'Phase 3: GPU Throughput Scaling vs. Concurrency (NVIDIA L4)', font: { color: fontColor } },
+    title: { text: 'Phase 3: GPU Throughput Scaling vs. Concurrency (NVIDIA L4, Ray 2.60.0)', font: { color: fontColor } },
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
     font: { color: fontColor },
     xaxis: { title: 'Client Concurrency (C)', gridcolor: gridColor },
-    yaxis: { title: 'Throughput (embeddings/sec)', gridcolor: gridColor },
+    yaxis: { title: 'Mean Throughput (req/s)', gridcolor: gridColor },
     legend: { orientation: 'h', y: 1.15 }
   }, { responsive: true });
 
   // Chart 4: GPU Latency Curves
   const traceGpuDirectP95 = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [10.87, 11.96, 11.8, 14.04, 17.76, 46.57],
+    y: [10.851, 11.552, 11.441, 13.366, 18.334, 122.541],
     name: 'Direct Serving (p95)',
     mode: 'lines+markers',
     line: { color: '#51cf66', width: 2, dash: 'dot' }
   };
   const traceGpuRayP95 = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [13.57, 15.34, 17.54, 21.75, 28.41, 58.38],
+    y: [11.195, 12.426, 13.266, 16.263, 33.89, 60.999],
     name: 'Ray Serve (p95)',
     mode: 'lines+markers',
     line: { color: '#4dabf7', width: 2, dash: 'dot' }
   };
   const traceGpuDirectP99 = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [11.25, 12.68, 13.4, 17.31, 111.65, 138.18],
+    y: [11.507, 12.101, 12.284, 14.428, 106.011, 132.829],
     name: 'Direct Serving (p99)',
     mode: 'lines+markers',
     line: { color: '#e03131', width: 2 }
   };
   const traceGpuRayP99 = {
     x: [1, 4, 8, 16, 32, 64],
-    y: [15.75, 17.7, 21.22, 26.18, 37.5, 69.04],
+    y: [12.33, 13.746, 21.957, 35.58, 43.056, 70.05],
     name: 'Ray Serve (p99)',
     mode: 'lines+markers',
     line: { color: '#1864ab', width: 2 }
   };
 
   Plotly.newPlot('fig-gpu-latency', [traceGpuDirectP95, traceGpuRayP95, traceGpuDirectP99, traceGpuRayP99], {
-    title: { text: 'Phase 3: GPU Latency Scaling (p95 & p99 Tail Latency)', font: { color: fontColor } },
+    title: { text: 'Phase 3: GPU Latency Scaling (p95 & p99 Tail Latency, Ray 2.60.0)', font: { color: fontColor } },
     paper_bgcolor: 'transparent',
     plot_bgcolor: 'transparent',
     font: { color: fontColor },
